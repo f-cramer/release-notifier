@@ -13,6 +13,7 @@ import org.openqa.selenium.firefox.FirefoxDriver
 import org.openqa.selenium.firefox.FirefoxOptions
 import org.openqa.selenium.remote.NoSuchDriverException
 import org.openqa.selenium.remote.RemoteWebDriver
+import org.openqa.selenium.support.ui.ExpectedCondition
 import org.openqa.selenium.support.ui.ExpectedConditions
 import org.openqa.selenium.support.ui.ExpectedConditions.elementToBeClickable
 import org.openqa.selenium.support.ui.Wait
@@ -61,7 +62,12 @@ class TabletopTacticsConfigurationService(
 
                 driver.get("https://tabletoptactics.tv/log-in/")
                 @Suppress("MagicNumber")
-                wait.until(ExpectedConditions.numberOfElementsToBeMoreThan(By.cssSelector("form[name=login] input[type=hidden]"), 3))
+                val loginFormReady = ExpectedConditions.numberOfElementsToBeMoreThan(By.cssSelector("form[name=login] input[type=hidden]"), 3)
+                wait.until(ExpectedConditions.or(loginFormReady, ExpectedCondition { it.isMaintenancePage() }))
+                if (driver.isMaintenancePage()) {
+                    log.info("TabletopTactics is in maintenance mode, skipping this run")
+                    return
+                }
 
                 driver.findElement(By.id("cn-accept-cookie")).click()
 
@@ -155,6 +161,15 @@ class TabletopTacticsConfigurationService(
             switchTo().window(originalTab)
         }
     }
+
+    /**
+     * Detects WordPress' maintenance page (rendered by `wp_die`): `<body id="error-page">` with `<title>Maintenance</title>`.
+     * Other `wp_die` error pages share the body id but have a different title and are still treated as errors.
+     */
+    private fun WebDriver.isMaintenancePage(): Boolean = runCatching {
+        findElements(By.cssSelector("body#error-page")).isNotEmpty() &&
+            title.orEmpty().trim().equals("Maintenance", ignoreCase = true)
+    }.getOrDefault(false) // the page may still be loading, so just try again on the next poll
 
     private fun WebDriver.getYoutubeUrl(): URI? {
         val uri = findElements(By.cssSelector(".perfmatters-lazy-video, .perfmatters-lazy-youtube"))
