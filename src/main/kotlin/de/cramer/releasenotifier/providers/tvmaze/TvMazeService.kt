@@ -7,12 +7,10 @@ import de.cramer.releasenotifier.providers.tvmaze.entities.TvMazeSeason
 import de.cramer.releasenotifier.providers.tvmaze.entities.TvMazeShow
 import de.cramer.releasenotifier.utils.TimedLock
 import org.slf4j.Logger
-import org.springframework.http.HttpMethod
 import org.springframework.stereotype.Service
 import org.springframework.web.client.HttpClientErrorException
-import org.springframework.web.client.RestTemplate
-import org.springframework.web.client.exchange
-import org.springframework.web.client.getForObject
+import org.springframework.web.client.RestClient
+import org.springframework.web.client.body
 import java.time.Duration
 import java.time.LocalDate
 import java.time.ZoneId
@@ -21,7 +19,7 @@ private const val WAITING_TIME_AFTER_TOO_MANY_REQUESTS = 2000L
 
 @Service
 class TvMazeService(
-    private val restTemplate: RestTemplate,
+    private val restClient: RestClient,
     private val log: Logger,
 ) {
     @Suppress("MagicNumber")
@@ -53,11 +51,13 @@ class TvMazeService(
     private val TvMazeEpisode.airDate: LocalDate
         get() = airstamp!!.withZoneSameInstant(ZoneId.systemDefault()).toLocalDate()
 
-    private fun getShow(id: Long): TvMazeShow = processRequest { restTemplate.getForObject<TvMazeShow>("https://api.tvmaze.com/shows/$id") ?: error("show with id $id not found") }
+    private fun getShow(id: Long): TvMazeShow = processRequest { get<TvMazeShow>("https://api.tvmaze.com/shows/$id") ?: error("show with id $id not found") }
 
-    private fun getSeasons(showId: Long): List<TvMazeSeason> = processRequest { restTemplate.exchange<List<TvMazeSeason>>("https://api.tvmaze.com/shows/$showId/seasons", HttpMethod.GET).body!! }
+    private fun getSeasons(showId: Long): List<TvMazeSeason> = processRequest { get<List<TvMazeSeason>>("https://api.tvmaze.com/shows/$showId/seasons")!! }
 
-    private fun getEpisodes(showId: Long): List<TvMazeEpisode> = processRequest { restTemplate.exchange<List<TvMazeEpisode>>("https://api.tvmaze.com/shows/$showId/episodes?specials=1", HttpMethod.GET).body!! }
+    private fun getEpisodes(showId: Long): List<TvMazeEpisode> = processRequest { get<List<TvMazeEpisode>>("https://api.tvmaze.com/shows/$showId/episodes?specials=1")!! }
+
+    private inline fun <reified T : Any> get(uri: String): T? = restClient.get().uri(uri).retrieve().body<T>()
 
     fun getShowEndDate(integration: TvMazeIntegration): LocalDate? = getShow(integration.showId).ended
 

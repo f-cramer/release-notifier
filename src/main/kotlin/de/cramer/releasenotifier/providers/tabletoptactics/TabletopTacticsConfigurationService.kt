@@ -234,7 +234,7 @@ class TabletopTacticsConfigurationService(
             }
             try {
                 val pageSourceFile = File("tabletop-tactics-$now-page-source.html")
-                driver.pageSource?.let(pageSourceFile::writeText)
+                pageSourceFile.writeText(driver.pageSource)
             } catch (e: Exception) {
                 log.error("error creating page source file", e)
             }
