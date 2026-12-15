@@ -2,7 +2,6 @@ package de.cramer.releasenotifier.providers.tabletoptactics
 
 import de.cramer.releasenotifier.providers.tabletoptactics.entities.TabletopTacticsConfiguration
 import de.cramer.releasenotifier.providers.tabletoptactics.entities.TabletopTacticsVideo
-import org.jsoup.Jsoup
 import org.openqa.selenium.By
 import org.openqa.selenium.OutputType
 import org.openqa.selenium.TimeoutException
@@ -27,9 +26,6 @@ import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
-import java.time.format.DateTimeFormatterBuilder
-import java.time.temporal.ChronoField
-import java.util.Locale
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 
@@ -60,9 +56,8 @@ class TabletopTacticsConfigurationService(
             try {
                 val wait = WebDriverWait(driver, Duration.ofMinutes(1))
 
-                driver.get("https://tabletoptactics.tv/log-in/")
-                @Suppress("MagicNumber")
-                val loginFormReady = ExpectedConditions.numberOfElementsToBeMoreThan(By.cssSelector("form[name=login] input[type=hidden]"), 3)
+                driver.get("https://tabletoptactics.tv/login/")
+                val loginFormReady = elementToBeClickable(By.cssSelector("#loginform #user_login"))
                 wait.until(ExpectedConditions.or(loginFormReady, ExpectedCondition { it.isMaintenancePage() }))
                 if (driver.isMaintenancePage()) {
                     log.info("TabletopTactics is in maintenance mode, skipping this run")
@@ -76,8 +71,8 @@ class TabletopTacticsConfigurationService(
                 passwordField.sendKeys(configuration.password)
                 passwordField.submit()
 
-                wait.until(elementToBeClickable(By.name("avatar_submit")))
-                driver.findElement(By.linkText("SHOWS")).click()
+                wait.until(ExpectedConditions.presenceOfElementLocated(By.cssSelector("body.logged-in")))
+                driver.get("https://tabletoptactics.tv/shows/")
 
                 val videosSelector = By.cssSelector(".type-post.status-publish.post_format-post-format-video")
                 wait.until(elementToBeClickable(videosSelector))
@@ -97,32 +92,28 @@ class TabletopTacticsConfigurationService(
     }
 
     private fun FirefoxDriver.updateVideo(element: WebElement, wait: WebDriverWait, configuration: TabletopTacticsConfiguration) {
-        val details = element.findElement(By.className("qt-details"))
-        val dateText = Jsoup.parse(details.getDomProperty("outerHTML").orEmpty().trim())
-            .select("body > ${details.tagName}").textNodes()
-            .map { it.text().trim() }
-            .filter { it.isNotEmpty() }
-            .joinToString(separator = "")
-        val date = LocalDate.parse(dateText.trim(), DATE_FORMATTER)
-        val name = element.findElement(By.cssSelector(".qt-title a")).text.trim()
+        val titleLink = element.findElement(By.cssSelector(".wp-block-post-title a"))
+        val name = titleLink.text.trim()
+        val videoPageUrl = titleLink.getDomAttribute("href")!!
+        // the date shown in the list is broken (it's the same for every video), so use the one from the permalink
+        val date = getDateFromVideoPageUrl(videoPageUrl)
         if (configuration.videos.any { it.name.equals(name, ignoreCase = true) && it.date == date }) {
             // we already imported this video, no need to process it again
             return
         }
 
-        val background = try {
-            // it can happen that videos do not contain a background right after being uploaded
-            element.findElement(By.className("qt-header-bg"))
+        val image = try {
+            // it can happen that videos do not contain an image right after being uploaded
+            element.findElement(By.cssSelector("figure.wp-block-post-featured-image img"))
         } catch (e: Exception) {
             log.info(e.message, e)
             return
         }
-        val imageUrl = URI.create(background.getDomAttribute("data-bgimage")!!)
+        val imageUrl = URI.create(image.getDomAttribute("src")!!)
 
         val originalTab = windowHandle
 
         // load video page url in new tab
-        val videoPageUrl = background.getDomAttribute("href")!!
         switchTo().newWindow(WindowType.TAB)
 
         try {
@@ -134,7 +125,7 @@ class TabletopTacticsConfigurationService(
                 return
             }
 
-            wait.until(elementToBeClickable(By.id("qtcontents")))
+            wait.until(elementToBeClickable(By.cssSelector("article .entry-content")))
 
             val videoUrl = try {
                 getYoutubeUrl()
@@ -181,13 +172,15 @@ class TabletopTacticsConfigurationService(
     }
 
     private fun WebDriver.getYoutubeFallbackUrl(): URI? {
-        return findElements(By.cssSelector("#qtcontents .qt-the-content > p"))
+        return findElements(By.cssSelector("article .entry-content > p"))
             .firstOrNull()
             ?.let { p ->
                 val url = p.text
                     .takeUnless { it.isBlank() }
                     ?.runCatching(URI::create)
                     ?.getOrNull()
+                    // plain text paragraphs without spaces would otherwise be accepted as relative URIs
+                    ?.takeIf { it.isAbsolute }
                 if (url != null) {
                     return@let url
                 }
@@ -249,15 +242,17 @@ class TabletopTacticsConfigurationService(
         }
     }
 
+    /**
+     * Video pages use WordPress' date based permalinks, e.g. `https://tabletoptactics.tv/2026/12/15/some-video/`.
+     */
+    private fun getDateFromVideoPageUrl(url: String): LocalDate {
+        val (year, month, day) = PERMALINK_DATE_REGEX.find(URI.create(url).path)?.destructured
+            ?: error("could not find date in video page url \"$url\"")
+        return LocalDate.of(year.toInt(), month.toInt(), day.toInt())
+    }
+
     companion object {
-        val DATE_FORMATTER: DateTimeFormatter = DateTimeFormatterBuilder()
-            .parseCaseInsensitive()
-            .appendText(ChronoField.MONTH_OF_YEAR)
-            .appendLiteral(" ")
-            .appendValue(ChronoField.DAY_OF_MONTH)
-            .appendLiteral(", ")
-            .appendValue(ChronoField.YEAR)
-            .toFormatter(Locale.UK)
+        private val PERMALINK_DATE_REGEX = Regex("""^/(\d{4})/(\d{2})/(\d{2})/""")
         private val FILE_DATE_FORMATTER = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmssSSS")
     }
 }
