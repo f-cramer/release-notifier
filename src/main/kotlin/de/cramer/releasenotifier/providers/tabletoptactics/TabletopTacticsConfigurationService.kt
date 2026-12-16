@@ -21,19 +21,23 @@ import org.openqa.selenium.support.ui.WebDriverWait
 import org.slf4j.Logger
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.stereotype.Service
-import java.io.File
 import java.net.URI
+import java.nio.file.Path
 import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
+import kotlin.io.path.createDirectories
+import kotlin.io.path.writeText
 
 @Service
 class TabletopTacticsConfigurationService(
     @Value($$"${selenium.firefox.binary-path:#{null}}") private val firefoxBinaryPath: String?,
     @Value($$"${selenium.remote-url:#{null}}") private val remoteUrl: URI?,
+    // screenshots and page sources of failed runs are written here
+    @Value($$"${tabletoptactics.error-directory:.}") private val errorDirectory: Path,
     private val log: Logger,
 ) {
     private val lock = ReentrantLock()
@@ -207,16 +211,20 @@ class TabletopTacticsConfigurationService(
 
             val now = LocalDateTime.now().format(FILE_DATE_FORMATTER)
             try {
+                errorDirectory.createDirectories()
+            } catch (e: Exception) {
+                log.error("error creating directory for error files", e)
+            }
+            try {
                 val screenshot = (driver as? HasFullPageScreenshot)?.getFullPageScreenshotAs(OutputType.FILE)
                     ?: driver.getScreenshotAs(OutputType.FILE)
-                screenshot.copyTo(File("tabletop-tactics-$now-screenshot.png"))
+                screenshot.copyTo(errorDirectory.resolve("tabletop-tactics-$now-screenshot.png").toFile())
                 screenshot.delete()
             } catch (e: Exception) {
                 log.error("error creating screenshot", e)
             }
             try {
-                val pageSourceFile = File("tabletop-tactics-$now-page-source.html")
-                pageSourceFile.writeText(driver.pageSource)
+                errorDirectory.resolve("tabletop-tactics-$now-page-source.html").writeText(driver.pageSource.orEmpty())
             } catch (e: Exception) {
                 log.error("error creating page source file", e)
             }
