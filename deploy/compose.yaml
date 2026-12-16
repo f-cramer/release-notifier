@@ -1,0 +1,64 @@
+# Runs the release notifier together with the Firefox it uses for TabletopTactics.
+#
+# The application is configured with environment variables, using Spring Boot's relaxed binding (e.g.
+# spring.datasource.url becomes SPRING_DATASOURCE_URL). The database is not part of this project.
+#
+# Jackett runs in another Compose project, so the app joins that project's network and reaches Jackett by its service
+# name, e.g. http://jackett:9117. Adjust the network name below to the one of the Jackett project.
+#
+# Screenshots and page sources of failed TabletopTactics runs are written to ./errors. The image runs as user 1002 and
+# group 1001, so create that directory beforehand and hand it over: mkdir errors && sudo chown 1002:1001 errors
+name: release-notifier
+
+services:
+  app:
+    image: ghcr.io/f-cramer/release-notifier:latest
+    restart: unless-stopped
+    depends_on:
+      firefox:
+        condition: service_healthy
+    # the JVM is sized from this limit, without one it would size itself from the memory of the whole host
+    mem_limit: 768m
+    environment:
+      TZ: Europe/Berlin
+      SPRING_DATASOURCE_URL: jdbc:postgresql://database-host:5432/release-notifier
+      SPRING_DATASOURCE_USERNAME: release-notifier
+      SPRING_DATASOURCE_PASSWORD: change-me
+      SPRING_MAIL_HOST: smtp.example.com
+      SPRING_MAIL_PORT: 587
+      SPRING_MAIL_USERNAME: change-me
+      SPRING_MAIL_PASSWORD: change-me
+      SPRING_MAIL_PROPERTIES_MAIL_SMTP_AUTH: true
+      SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_ENABLE: true
+      CHECK_SCHEDULE: "0 */15 * * * *"
+      CHECK_RECIPIENT_NAME: change-me
+      CHECK_RECIPIENT_ADDRESS: change-me@example.com
+      SELENIUM_REMOTEURL: http://firefox:4444
+      TABLETOPTACTICS_ERRORDIRECTORY: /errors
+    volumes:
+      - ./errors:/errors
+    networks:
+      - default
+      - jackett
+
+  firefox:
+    image: selenium/standalone-firefox:latest
+    restart: unless-stopped
+    shm_size: 2g
+    environment:
+      TZ: Europe/Berlin
+      SE_NODE_MAX_SESSIONS: 1
+      # nobody watches the browser, so do not start the VNC servers
+      SE_START_VNC: false
+      SE_START_NO_VNC: false
+    healthcheck:
+      test: ["CMD", "/opt/bin/check-grid.sh"]
+      interval: 15s
+      timeout: 10s
+      start_period: 30s
+      retries: 5
+
+networks:
+  jackett:
+    external: true
+    name: jackett_default

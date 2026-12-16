@@ -76,6 +76,19 @@ tasks.withType<Jar> {
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE
 }
 
+tasks.bootBuildImage {
+    val image = "ghcr.io/f-cramer/release-notifier"
+    imageName = "$image:latest"
+    // set by the GitHub workflow, so that every published image can also be referenced by its commit
+    providers.environmentVariable("IMAGE_REVISION").orNull?.let { tags.add("$image:sha-$it") }
+    docker {
+        publishRegistry {
+            username = providers.environmentVariable("REGISTRY_USERNAME")
+            password = providers.environmentVariable("REGISTRY_PASSWORD")
+        }
+    }
+}
+
 ktlint {
     version.set("1.8.0")
     additionalEditorconfig.set(
