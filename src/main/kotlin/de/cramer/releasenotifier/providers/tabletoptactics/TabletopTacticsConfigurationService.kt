@@ -11,11 +11,9 @@ import org.openqa.selenium.WindowType
 import org.openqa.selenium.firefox.FirefoxDriver
 import org.openqa.selenium.firefox.FirefoxOptions
 import org.openqa.selenium.remote.NoSuchDriverException
-import org.openqa.selenium.remote.RemoteWebDriver
 import org.openqa.selenium.support.ui.ExpectedCondition
 import org.openqa.selenium.support.ui.ExpectedConditions
 import org.openqa.selenium.support.ui.ExpectedConditions.elementToBeClickable
-import org.openqa.selenium.support.ui.Wait
 import org.openqa.selenium.support.ui.WebDriverWait
 import org.slf4j.Logger
 import org.springframework.beans.factory.annotation.Value
@@ -125,14 +123,10 @@ class TabletopTacticsConfigurationService(
                 return
             }
 
-            wait.until(elementToBeClickable(By.cssSelector("article .entry-content")))
-
-            val videoUrl = try {
-                getYoutubeUrl()
-                    ?: getTTUrl(wait)
-                    ?: error("could not find url for video named \"$name\"")
-            } catch (e: TimeoutException) {
-                log.trace(e.message, e)
+            val videoUrl = getVideoUrl(wait)
+            if (videoUrl == null) {
+                // it can happen that videos do not have a source right after being uploaded
+                log.info("could not find url for video named \"{}\"", name)
                 return
             }
 
@@ -162,51 +156,20 @@ class TabletopTacticsConfigurationService(
             title.orEmpty().trim().equals("Maintenance", ignoreCase = true)
     }.getOrDefault(false) // the page may still be loading, so just try again on the next poll
 
-    private fun WebDriver.getYoutubeUrl(): URI? {
-        val uri = findElements(By.cssSelector(".perfmatters-lazy-video, .perfmatters-lazy-youtube"))
-            .firstOrNull()
-            ?.getDomAttribute("data-src")
-            ?.runCatching(URI::create)
-            ?.getOrNull()
-        return uri ?: getYoutubeFallbackUrl()
-    }
-
-    private fun WebDriver.getYoutubeFallbackUrl(): URI? {
-        return findElements(By.cssSelector("article .entry-content > p"))
-            .firstOrNull()
-            ?.let { p ->
-                val url = p.text
-                    .takeUnless { it.isBlank() }
-                    ?.runCatching(URI::create)
-                    ?.getOrNull()
-                    // plain text paragraphs without spaces would otherwise be accepted as relative URIs
-                    ?.takeIf { it.isAbsolute }
-                if (url != null) {
-                    return@let url
-                }
-
-                p.findElements(By.cssSelector("iframe.youtube-player")).firstOrNull()
-                    ?.getDomAttribute("src")
-                    ?.runCatching(URI::create)
-                    ?.getOrNull()
-            }
-    }
-
-    private fun RemoteWebDriver.getTTUrl(wait: Wait<WebDriver>): URI? {
-        val ttcdnId = "ttcdn"
-        val videoTagName = "video"
-
-        val anySelector = By.cssSelector("#$ttcdnId, $videoTagName")
-        val element = runCatching { wait.until { findElements(anySelector).firstOrNull() } }
-            .getOrNull() ?: return null
-
-        if (element.getDomAttribute("id") == ttcdnId) {
-            switchTo().frame(element)
+    /**
+     * The video page's player is rendered by the `<tt-comments>` element (inside shadow roots, and the HLS source is only
+     * set as a property), so read the video it loaded from its API instead: `type` is either `freeview` (YouTube, with
+     * `youtube_id`) or `on_demand` (HLS stream, with `src`).
+     */
+    private fun FirefoxDriver.getVideoUrl(wait: WebDriverWait): URI? {
+        val video = wait.until { executeScript(GET_VIDEO_SCRIPT) as? Map<*, *> }
+        val youtubeId = (video["youtubeId"] as? String)?.takeUnless { it.isBlank() }
+        val src = (video["src"] as? String)?.takeUnless { it.isBlank() }
+        return when {
+            video["type"] == "freeview" && youtubeId != null -> URI.create("https://www.youtube.com/embed/$youtubeId")
+            src != null -> URI.create(src)
+            else -> null
         }
-
-        val playerSelector = By.tagName(videoTagName)
-        val source = wait.until(elementToBeClickable(playerSelector)).findElement(By.tagName("source")).getDomAttribute("src")
-        return if (source.isNullOrBlank()) null else URI.create(source)
     }
 
     private fun processException(e: Exception, driver: FirefoxDriver) {
@@ -254,5 +217,11 @@ class TabletopTacticsConfigurationService(
     companion object {
         private val PERMALINK_DATE_REGEX = Regex("""^/(\d{4})/(\d{2})/(\d{2})/""")
         private val FILE_DATE_FORMATTER = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmssSSS")
+
+        // returns null until <tt-comments> has loaded the video, so it can be polled
+        private val GET_VIDEO_SCRIPT = """
+            const video = document.querySelector('tt-comments')?.video;
+            return video ? { type: video.type, src: video.src, youtubeId: video.youtube_id } : null;
+        """.trimIndent()
     }
 }
