@@ -6,11 +6,14 @@ import org.openqa.selenium.By
 import org.openqa.selenium.OutputType
 import org.openqa.selenium.TimeoutException
 import org.openqa.selenium.WebDriver
+import org.openqa.selenium.WebDriverException
 import org.openqa.selenium.WebElement
 import org.openqa.selenium.WindowType
 import org.openqa.selenium.firefox.FirefoxDriver
 import org.openqa.selenium.firefox.FirefoxOptions
-import org.openqa.selenium.remote.NoSuchDriverException
+import org.openqa.selenium.firefox.HasFullPageScreenshot
+import org.openqa.selenium.remote.Augmenter
+import org.openqa.selenium.remote.RemoteWebDriver
 import org.openqa.selenium.support.ui.ExpectedCondition
 import org.openqa.selenium.support.ui.ExpectedConditions
 import org.openqa.selenium.support.ui.ExpectedConditions.elementToBeClickable
@@ -30,25 +33,23 @@ import kotlin.concurrent.withLock
 @Service
 class TabletopTacticsConfigurationService(
     @Value($$"${selenium.firefox.binary-path:#{null}}") private val firefoxBinaryPath: String?,
+    @Value($$"${selenium.remote-url:#{null}}") private val remoteUrl: URI?,
     private val log: Logger,
 ) {
     private val lock = ReentrantLock()
-    private var successiveNoSuchDriverExceptions = 0
+    private var successiveDriverCreationFailures = 0
     private var successiveTimeouts = 0
 
     fun update(configuration: TabletopTacticsConfiguration) {
-        val options = FirefoxOptions().apply {
-            firefoxBinaryPath?.let { setBinary(it) }
-            addArguments("-headless")
-        }
         lock.withLock {
             val driver = try {
-                FirefoxDriver(options).also {
-                    successiveNoSuchDriverExceptions = 0
+                createDriver().also {
+                    successiveDriverCreationFailures = 0
                 }
-            } catch (e: NoSuchDriverException) {
-                successiveNoSuchDriverExceptions++
-                if (successiveNoSuchDriverExceptions >= 2) throw e else return
+            } catch (e: WebDriverException) {
+                // the driver may be missing locally or the remote browser may be restarting, so only fail on repeated errors
+                successiveDriverCreationFailures++
+                if (successiveDriverCreationFailures >= 2) throw e else return
             }
 
             try {
@@ -89,7 +90,24 @@ class TabletopTacticsConfigurationService(
         }
     }
 
-    private fun FirefoxDriver.updateVideo(element: WebElement, wait: WebDriverWait, configuration: TabletopTacticsConfiguration) {
+    /**
+     * Uses the remote browser at [remoteUrl] (e.g. a Selenium Grid running in a container) if it is configured and a local
+     * Firefox otherwise. The remote driver is augmented so that it supports full page screenshots like the local one.
+     */
+    private fun createDriver(): RemoteWebDriver {
+        val options = FirefoxOptions().apply {
+            firefoxBinaryPath?.let { setBinary(it) }
+            addArguments("-headless")
+        }
+        return if (remoteUrl == null) {
+            FirefoxDriver(options)
+        } else {
+            // the augmented driver is a generated subclass of the given one
+            Augmenter().augment(RemoteWebDriver(remoteUrl.toURL(), options)) as RemoteWebDriver
+        }
+    }
+
+    private fun RemoteWebDriver.updateVideo(element: WebElement, wait: WebDriverWait, configuration: TabletopTacticsConfiguration) {
         val titleLink = element.findElement(By.cssSelector(".wp-block-post-title a"))
         val name = titleLink.text.trim()
         val videoPageUrl = titleLink.getDomAttribute("href")!!
@@ -161,7 +179,7 @@ class TabletopTacticsConfigurationService(
      * set as a property), so read the video it loaded from its API instead: `type` is either `freeview` (YouTube, with
      * `youtube_id`) or `on_demand` (HLS stream, with `src`).
      */
-    private fun FirefoxDriver.getVideoUrl(wait: WebDriverWait): URI? {
+    private fun RemoteWebDriver.getVideoUrl(wait: WebDriverWait): URI? {
         val video = wait.until { executeScript(GET_VIDEO_SCRIPT) as? Map<*, *> }
         val youtubeId = (video["youtubeId"] as? String)?.takeUnless { it.isBlank() }
         val src = (video["src"] as? String)?.takeUnless { it.isBlank() }
@@ -172,7 +190,7 @@ class TabletopTacticsConfigurationService(
         }
     }
 
-    private fun processException(e: Exception, driver: FirefoxDriver) {
+    private fun processException(e: Exception, driver: RemoteWebDriver) {
         if (e.message?.startsWith("Reached error page: about:neterror") == true) {
             // ignore
         } else {
@@ -189,7 +207,8 @@ class TabletopTacticsConfigurationService(
 
             val now = LocalDateTime.now().format(FILE_DATE_FORMATTER)
             try {
-                val screenshot = driver.getFullPageScreenshotAs(OutputType.FILE)
+                val screenshot = (driver as? HasFullPageScreenshot)?.getFullPageScreenshotAs(OutputType.FILE)
+                    ?: driver.getScreenshotAs(OutputType.FILE)
                 screenshot.copyTo(File("tabletop-tactics-$now-screenshot.png"))
                 screenshot.delete()
             } catch (e: Exception) {
