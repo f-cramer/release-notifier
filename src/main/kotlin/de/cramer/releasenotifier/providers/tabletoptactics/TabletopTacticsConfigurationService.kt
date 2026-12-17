@@ -77,7 +77,8 @@ class TabletopTacticsConfigurationService(
                 wait.until(ExpectedConditions.presenceOfElementLocated(By.cssSelector("body.logged-in")))
                 driver.get("https://tabletoptactics.tv/shows/")
 
-                val videosSelector = By.cssSelector(".type-post.status-publish.post_format-post-format-video")
+                // the featured hero above the list repeats the newest video with a different markup (e.g. without title)
+                val videosSelector = By.cssSelector(".tt-shows-loop .type-post.status-publish.post_format-post-format-video")
                 wait.until(elementToBeClickable(videosSelector))
 
                 val videoElements = driver.findElements(videosSelector).filterNotNull()
