@@ -9,7 +9,7 @@ plugins {
     id("org.jetbrains.kotlin.plugin.jpa") version "2.4.21"
 
     id("org.jlleitschuh.gradle.ktlint") version "15.0.1"
-    id("dev.detekt") version "2.0.0-alpha.6"
+    id("dev.detekt") version "2.0.0-alpha.8"
 }
 
 group = "com.example"
