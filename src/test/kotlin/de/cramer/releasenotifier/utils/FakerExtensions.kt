@@ -5,7 +5,7 @@ import net.datafaker.providers.base.Internet
 import java.net.URI
 import java.util.function.Supplier
 
-fun <T> Faker.collection(length: IntRange, supplier: () -> T): List<T> {
+fun <T : Any> Faker.collection(length: IntRange, supplier: () -> T): List<T> {
     val javaSupplier = Supplier { supplier() }
     return collection(listOf(javaSupplier))
         .len(length.first, length.last)
