@@ -21,6 +21,7 @@ class CheckConfiguration(
     private val eventPublisher: ApplicationEventPublisher,
     private val checkerServices: List<CheckerService>,
     @Qualifier("applicationTaskExecutor") private val executor: AsyncTaskExecutor,
+    private val healthIndicator: CheckHealthIndicator,
     private val log: Logger,
 ) {
 
@@ -45,6 +46,8 @@ class CheckConfiguration(
         }.asSequence()
             .flatMap { it.get() }
             .forEach { eventPublisher.publishEvent(it) }
+        // failures of single checker services are reported by message, so the run still counts as completed
+        healthIndicator.runCompleted()
     }
 
     private fun Throwable.createMessage(checkerService: CheckerService): Message {

@@ -35,9 +35,12 @@ dependencies {
     kapt(enforcedPlatform(SpringBootPlugin.BOM_COORDINATES))
     developmentOnly(enforcedPlatform(SpringBootPlugin.BOM_COORDINATES))
 
+    implementation("org.springframework.boot:spring-boot-starter-actuator")
     implementation("org.springframework.boot:spring-boot-starter-data-jpa")
     implementation("org.springframework.boot:spring-boot-starter-mail")
     implementation("org.springframework.boot:spring-boot-starter-restclient")
+    // only serves the health endpoint for the health check of the Docker image
+    implementation("org.springframework.boot:spring-boot-starter-webmvc")
     implementation("org.springframework.boot:spring-boot-starter-flyway")
     runtimeOnly("org.flywaydb:flyway-database-postgresql")
     implementation("org.jetbrains.kotlin:kotlin-reflect")
@@ -81,6 +84,9 @@ tasks.bootBuildImage {
     imageName = "$image:latest"
     // set by the GitHub workflow, so that every published image can also be referenced by its commit
     providers.environmentVariable("IMAGE_REVISION").orNull?.let { tags.add("$image:sha-$it") }
+    // the image has neither a shell nor curl, the health checker adds /workspace/health-check that requests THC_PATH
+    buildpacks = listOf("urn:cnb:builder:paketo-buildpacks/java", "docker.io/paketobuildpacks/health-checker:latest")
+    environment.put("BP_HEALTH_CHECKER_ENABLED", "true")
     docker {
         publishRegistry {
             username = providers.environmentVariable("REGISTRY_USERNAME")

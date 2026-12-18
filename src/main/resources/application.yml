@@ -1,3 +1,9 @@
+management:
+  health:
+    mail:
+      # the health check runs every few seconds, which should not open a connection to the mail server each time
+      enabled: false
+
 spring:
   flyway:
     locations:
