@@ -35,8 +35,6 @@ services:
       CHECK_RECIPIENT_ADDRESS: change-me@example.com
       SELENIUM_REMOTEURL: http://firefox:4444
       TABLETOPTACTICS_ERRORDIRECTORY: /errors
-      # requested by the health check below
-      THC_PATH: /actuator/health
     # the image has no shell, so the check has to use the exec form; it also turns unhealthy when check runs are overdue
     healthcheck:
       test: ["CMD", "/workspace/health-check"]
