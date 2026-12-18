@@ -3,10 +3,10 @@ import org.springframework.boot.gradle.plugin.SpringBootPlugin
 
 plugins {
     id("org.springframework.boot") version "4.2.1"
-    id("org.jetbrains.kotlin.jvm") version "2.4.21"
-    id("org.jetbrains.kotlin.kapt") version "2.4.21"
-    id("org.jetbrains.kotlin.plugin.spring") version "2.4.21"
-    id("org.jetbrains.kotlin.plugin.jpa") version "2.4.21"
+    id("org.jetbrains.kotlin.jvm") version "2.5.0"
+    id("org.jetbrains.kotlin.kapt") version "2.5.0"
+    id("org.jetbrains.kotlin.plugin.spring") version "2.5.0"
+    id("org.jetbrains.kotlin.plugin.jpa") version "2.5.0"
 
     id("org.jlleitschuh.gradle.ktlint") version "15.0.1"
     id("dev.detekt") version "2.0.0-alpha.8"
