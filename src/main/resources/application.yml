@@ -11,6 +11,8 @@ spring:
       - classpath:db/{vendor}/migration
 
   jpa:
+    # the web server only serves the health endpoint, so there are no views that would need lazy loading
+    open-in-view: false
     properties:
       hibernate:
         type:
