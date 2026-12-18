@@ -8,7 +8,7 @@ plugins {
     id("org.jetbrains.kotlin.plugin.spring") version "2.4.21"
     id("org.jetbrains.kotlin.plugin.jpa") version "2.4.21"
 
-    id("org.jlleitschuh.gradle.ktlint") version "14.2.0"
+    id("org.jlleitschuh.gradle.ktlint") version "15.0.1"
     id("dev.detekt") version "2.0.0-alpha.6"
 }
 
@@ -96,7 +96,7 @@ tasks.bootBuildImage {
 }
 
 ktlint {
-    version.set("1.8.0")
+    version.set("2.0.0")
     additionalEditorconfig.set(
         mapOf(
             "ktlint_code_style" to "intellij_idea",
